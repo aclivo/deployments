@@ -1,0 +1,16 @@
+{{- /* The -preview one reaches a new version before visitors do; the checks use it. */ -}}
+{{- range $name := list .Release.Name (printf "%s-preview" .Release.Name) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $.Release.Name }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}

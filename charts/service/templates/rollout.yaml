@@ -1,0 +1,88 @@
+# Blue-green release: the new version starts next to the old one, must pass the
+# checks, and only then gets the visitors. If it fails, the old one stays.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy:
+    blueGreen:
+      activeService: {{ .Release.Name }}
+      previewService: {{ .Release.Name }}-preview
+      prePromotionAnalysis:
+        templates:
+          - templateName: {{ .Release.Name }}-works
+      # If a check fails after the switch, the visitors go back to the old
+      # version, so it must stay longer than those checks take (2 minutes).
+      postPromotionAnalysis:
+        templates:
+          - templateName: {{ .Release.Name }}-keeps-working
+        args:
+          - name: new-version
+            valueFrom:
+              podTemplateHashValue: Latest
+      scaleDownDelaySeconds: 180
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Release.Name }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ .Release.Name }}
+          image: zot.registry.svc.cluster.local:5000/{{ .Values.image | default .Release.Name }}:{{ .Values.version }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.port }}
+            {{- if .Values.profilingPort }}
+            - name: pprof # Alloy collects profiles here; keep it out of the Service
+              containerPort: {{ .Values.profilingPort }}
+            {{- end }}
+          {{- if or .Values.profilingPort .Values.env .Values.tracing }}
+          env:
+            {{- if .Values.profilingPort }}
+            - name: PPROF_PORT
+              value: {{ .Values.profilingPort | quote }}
+            {{- end }}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- if .Values.tracing }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ .Release.Name }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://alloy.monitoring.svc.cluster.local:4318
+            {{- end }}
+          {{- end }}
+          # Keep serving while Traefik stops sending visitors here.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.healthPath }}
+              port: http
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.healthPath }}
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
