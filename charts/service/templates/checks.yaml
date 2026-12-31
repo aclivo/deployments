@@ -1,0 +1,60 @@
+{{- define "service.request" }}
+      provider:
+        web:
+          url: {{ .url }}
+          timeoutSeconds: 5
+          headers:
+            # A connection kept open from the last release would test the old version.
+            - key: Connection
+              value: close
+            {{- if .json }}
+            - key: Accept
+              value: application/json
+            {{- end }}
+{{- end }}
+# Before the switch.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ .Release.Name }}-works
+  namespace: {{ .Release.Namespace }}
+spec:
+  metrics:
+    {{- range .Values.checks }}
+    - name: {{ .name }}
+      initialDelay: 3s
+      interval: 2s
+      count: 3
+      successCondition: {{ .expect | quote }}
+      {{- include "service.request" (dict "json" .json "url" (printf "http://%s-preview.%s.svc.cluster.local%s" $.Release.Name $.Release.Namespace .path)) }}
+    {{- end }}
+---
+# After the switch. One bad answer is tolerated; a second one cancels the release.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ .Release.Name }}-keeps-working
+  namespace: {{ .Release.Namespace }}
+spec:
+  args:
+    - name: new-version
+  metrics:
+    {{- range .Values.checks }}
+    - name: {{ .name }}
+      interval: 10s
+      count: 12
+      successCondition: {{ .expect | quote }}
+      failureLimit: 1 # wrong answers
+      consecutiveErrorLimit: 1 # no answer, or an error status
+      {{- include "service.request" (dict "json" .json "url" (printf "http://%s.%s.svc.cluster.local%s" $.Release.Name $.Release.Namespace .path)) }}
+    {{- end }}
+    - name: restarts
+      interval: 10s
+      count: 12
+      successCondition: result[0] == 0
+      provider:
+        prometheus:
+          address: http://prometheus.monitoring.svc.cluster.local:9090
+          query: >-
+            sum(kube_pod_container_status_restarts_total{namespace="{{ .Release.Namespace }}",
+            container="{{ .Release.Name }}", pod=~"{{ .Release.Name }}-{{ "{{args.new-version}}" }}-.*"}) or vector(0)

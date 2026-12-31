@@ -1,0 +1,42 @@
+# Defaults for every service. Set the rest in apps/<service>/values.yaml.
+# The service's name is the name of its Argo CD application.
+
+# Required: the version to run, such as "1.2.3". Tekton must have built it.
+version: ""
+
+# Image name in the cluster's registry. Defaults to the service's name.
+image: ""
+
+# Public address, such as hello.arqdevops.com. Empty: reachable only in the cluster.
+host: ""
+
+# Port the app listens on, and the path that answers 200 when it is healthy.
+port: 8080
+healthPath: /healthz
+
+replicas: 1
+
+# Extra environment variables: a list of {name, value}.
+env: []
+
+# Sends traces to Alloy (sets the OTEL_* variables).
+tracing: true
+
+# Port with Go's /debug/pprof/ for Alloy to collect, also given to the app as
+# PPROF_PORT. Never public. 0 turns it off.
+profilingPort: 6060
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+# Required, at least one. A new version must pass them 3 times before it gets
+# visitors, and keeps being checked for 2 minutes after.
+#   name:   short name, shown when it fails
+#   path:   page to request
+#   json:   true to ask for JSON; "result" is then the parsed answer, not text
+#   expect: condition on "result"
+checks: []

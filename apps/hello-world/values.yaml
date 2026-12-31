@@ -1,0 +1,16 @@
+# Code: https://github.com/aclivo/hello-world
+version: "0.7.0"
+host: hw.arqdevops.com
+
+env:
+  - name: DICE_URL
+    value: http://hello-world.hello-world.svc.cluster.local/dice
+
+checks:
+  - name: dice
+    path: /dice
+    json: true
+    expect: result.value >= 1 && result.value <= 6
+  - name: greeting
+    path: /
+    expect: result contains "Hello World"
