@@ -1,5 +1,5 @@
 # Code: https://github.com/aclivo/hello-world
-version: "0.8.0"
+version: "0.8.1"
 host: hw.arqdevops.com
 
 env:
